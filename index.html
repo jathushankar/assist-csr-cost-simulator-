@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASSIST India — CSR Proposal Cost Simulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    input[type="range"] {
+      accent-color: #1e3a8a;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useMemo, useEffect } = React;
+
+    // Lightweight Icon helper using Lucide global
+    const Icon = ({ name, className = "w-4 h-4" }) => {
+      const ref = React.useRef(null);
+      useEffect(() => {
+        if (ref.current && window.lucide && window.lucide.icons[name]) {
+          ref.current.innerHTML = "";
+          const svg = window.lucide.createElement(window.lucide.icons[name]);
+          if (className) {
+            className.split(" ").forEach((cls) => cls && svg.classList.add(cls));
+          }
+          ref.current.appendChild(svg);
+        }
+      }, [name, className]);
+      return <span ref={ref} className="inline-flex items-center justify-center shrink-0" />;
+    };
+
+    const MAX_STUDENTS_PER_TRAINER = 40;
+
+    // Exact data calibrated to Cost_Variance_Template_Updated.xlsx & Unit_Cost_Check Final.xlsx
+    // Operational constraint: 1 session/day (2–3 hours), 1 trainer handles up to 40 students
+    const PROGRAMS_DATA = [
+      {
+        id: "mod",
+        name: "MOD (Master of Disaster)",
+        shortName: "MOD",
+        badgeColor: "bg-indigo-100 text-indigo-800 border-indigo-200",
+        accentColor: "#4f46e5",
+        tagline: "Single-day (2–3 hr) interactive disaster-preparedness board game workshop for school students.",
+        defaultSchools: 1,
+        defaultVenueDays: 1,
+        defaultTrips: 1,
+        hasKitRatio: true,
+        defaultStudentsPerKit: 7, // 40 / 7 = ceil(5.71) = 6 kits
+        driverCallouts: [
+          "Delivered in a single 2–3 hour session per day; 1 trainer facilitates up to 40 students (scales to 2 trainers above 40).",
+          "Standardized at 6 kits per 40-student batch (~7 students/board); adjust ratio slider to test 4–10 students/kit.",
+          "Host school classrooms are frequently waived (₹0), while external rented spaces run ₹2,000–₹5,000 for the 1-day workshop."
+        ],
+        items: [
+          {
+            id: "mod_kit",
+            name: "Game kit printing",
+            unit: "per kit",
+            driverType: "kit",
+            category: "Materials & Kits",
+            indLow: 2000,
+            indBase: 2750,
+            indHigh: 3500,
+            mktLow: 1500,
+            mktHigh: 3000,
+            gapFlag: "Flag (Low: -25%)",
+            note: "Small-to-mid NGO print run (300–350 GSM laminated decks, rigid box, board & guidebook)."
+          },
+          {
+            id: "mod_trainer",
+            name: "Trainer fee (2–3 hr session)",
+            unit: "per trainer-day",
+            driverType: "trainer",
+            category: "Trainer Delivery",
+            indLow: 1000,
+            indBase: 1750,
+            indHigh: 2500,
+            mktLow: 1500,
+            mktHigh: 3000,
+            gapFlag: "Flag (Low: +50%)",
+            note: "1 trainer per 40 students for a single 2–3 hr workshop day (scales if batch exceeds 40)."
+          },
+          {
+            id: "mod_venue",
+            name: "Venue",
+            unit: "per day",
+            driverType: "venue",
+            category: "Venue & Logistics",
+            indLow: 2000,
+            indBase: 3500,
+            indHigh: 5000,
+            mktLow: 1500,
+            mktHigh: 5000,
+            gapFlag: "Flag (Low: -25%)",
+            note: "Partner school facility utility contribution vs. external commercial classroom rental."
+          },
+          {
+            id: "mod_travel",
+            name: "Travel",
+            unit: "per trip",
+            driverType: "trip",
+            category: "Venue & Logistics",
+            indLow: 1000,
+            indBase: 2000,
+            indHigh: 3000,
+            mktLow: 1000,
+            mktHigh: 3500,
+            gapFlag: "Aligned (<20%)",
+            note: "Single-day round-trip transit for facilitator team (1 session/day delivery)."
+          }
+        ]
+      },
+      {
+        id: "mm",
+        name: "Money Matters",
+        shortName: "Money Matters",
+        badgeColor: "bg-emerald-100 text-emerald-800 border-emerald-200",
+        accentColor: "#059669",
+        tagline: "Single-day (2–3 hr) foundational financial literacy & money-management workshop for youth.",
+        defaultSchools: 1,
+        defaultVenueDays: 0,
+        defaultTrips: 1,
+        hasKitRatio: false,
+        driverCallouts: [
+          "Delivered in a single 2–3 hour session per day; 1 trainer handles up to 40 students (additional trainer required >40 students).",
+          "1 workbook printed per student (40 workbooks per standard cohort); lowest per-student cost across flagships.",
+          "Delivered inside partner school classrooms with zero external venue rental overhead."
+        ],
+        items: [
+          {
+            id: "mm_workbook",
+            name: "Workbook printing",
+            unit: "per student",
+            driverType: "student",
+            category: "Materials & Kits",
+            indLow: 100,
+            indBase: 125,
+            indHigh: 150,
+            mktLow: 100,
+            mktHigh: 200,
+            gapFlag: "Flag (High: +33%)",
+            note: "Single 60–100 pg workbook; upper market rate reflects full-colour comic/card deck bundling."
+          },
+          {
+            id: "mm_trainer",
+            name: "Trainer fee (2–3 hr session)",
+            unit: "per trainer-day",
+            driverType: "trainer",
+            category: "Trainer Delivery",
+            indLow: 1500,
+            indBase: 1750,
+            indHigh: 2000,
+            mktLow: 1500,
+            mktHigh: 3000,
+            gapFlag: "Flag (High: +50%)",
+            note: "1 facilitator per 40 students for a 2–3 hr half-day session; upper benchmark reflects specialist trainers."
+          },
+          {
+            id: "mm_travel",
+            name: "Travel",
+            unit: "per trip",
+            driverType: "trip",
+            category: "Venue & Logistics",
+            indLow: 1000,
+            indBase: 2000,
+            indHigh: 3000,
+            mktLow: 1000,
+            mktHigh: 3500,
+            gapFlag: "Aligned (<20%)",
+            note: "Covers urban transit up to 250 km outstation sedan day-trip for the 2–3 hr session."
+          }
+        ]
+      },
+      {
+        id: "s360",
+        name: "Success 360",
+        shortName: "Success 360",
+        badgeColor: "bg-sky-100 text-sky-800 border-sky-200",
+        accentColor: "#0284c7",
+        tagline: "Single-day (2–3 hr) career readiness, employability & life-skills workshop for college/TVET students.",
+        defaultSchools: 1,
+        defaultVenueDays: 1,
+        defaultTrips: 0,
+        hasKitRatio: false,
+        driverCallouts: [
+          "Conducted once a day (2–3 hours); 1 trainer facilitates up to 40 participants (scales to 2+ trainers above 40).",
+          "Comprehensive 1-to-1 participant toolkit (3 guidebooks, workbook & card decks) drives 95% of Base cohort spend.",
+          "Partner college AV hall minimum facility fee modeled at ₹2,000/day floor (up to ₹5,000/day external)."
+        ],
+        items: [
+          {
+            id: "s360_toolkit",
+            name: "Toolkit",
+            unit: "per participant",
+            driverType: "student",
+            category: "Materials & Kits",
+            indLow: 2000,
+            indBase: 2750,
+            indHigh: 3500,
+            mktLow: 1500,
+            mktHigh: 3000,
+            gapFlag: "Flag (Low: -25%)",
+            note: "Physical print toolkit (3 guidebooks, workbook & custom card decks) per participant."
+          },
+          {
+            id: "s360_trainer",
+            name: "Trainer fee (2–3 hr session)",
+            unit: "per trainer-day",
+            driverType: "trainer",
+            category: "Trainer Delivery",
+            indLow: 1000,
+            indBase: 1750,
+            indHigh: 2500,
+            mktLow: 2000,
+            mktHigh: 5000,
+            gapFlag: "Flag (Both: +100%)",
+            note: "1 trainer per 40 students (2–3 hr workshop) vs. external industry specialist half-day rate."
+          },
+          {
+            id: "s360_venue",
+            name: "Venue",
+            unit: "per day",
+            driverType: "venue",
+            category: "Venue & Logistics",
+            indLow: 2000,
+            indBase: 3500,
+            indHigh: 5000,
+            mktLow: 3000,
+            mktHigh: 10000,
+            gapFlag: "Flag (Both: +50%/+100%)",
+            note: "Partner college facility floor (₹2,000/day) vs. commercial AV/projector conference hall rental."
+          }
+        ]
+      },
+      {
+        id: "grow",
+        name: "1, 2, 3 Grow",
+        shortName: "1, 2, 3 Grow",
+        badgeColor: "bg-amber-100 text-amber-800 border-amber-200",
+        accentColor: "#d97706",
+        tagline: "School-wide organic nutrition garden setup paired with a 2–3 hr student orientation workshop.",
+        defaultSchools: 1,
+        defaultVenueDays: 0,
+        defaultTrips: 1,
+        hasKitRatio: false,
+        driverCallouts: [
+          "Student workshop runs once a day (2–3 hours) at 1 lead trainer per 40 students; scales if batch size exceeds 40.",
+          "Capital-intensive per-school setup (300–500 sq. ft. raised beds, organic soil, drip irrigation, saplings & tools).",
+          "Travel includes commercial mini-truck freight (Tata Ace) for soil/planters plus agronomist field transit."
+        ],
+        items: [
+          {
+            id: "grow_kit",
+            name: "Garden kit",
+            unit: "per school",
+            driverType: "school",
+            category: "Materials & Kits",
+            indLow: 150000,
+            indBase: 175000,
+            indHigh: 200000,
+            mktLow: 120000,
+            mktHigh: 250000,
+            gapFlag: "Flag (High: +25%)",
+            note: "Complete school garden setup; market high (+25%) includes rooftop waterproofing & fencing."
+          },
+          {
+            id: "grow_trainer",
+            name: "Trainer fee (2–3 hr delivery)",
+            unit: "per trainer-bundle",
+            driverType: "trainer",
+            category: "Trainer Delivery",
+            indLow: 15000,
+            indBase: 16000,
+            indHigh: 17000,
+            mktLow: 5000,
+            mktHigh: 15000,
+            gapFlag: "Flag (Low: -67%)",
+            note: "1 lead trainer per 40 students (2–3 hr daily workshop & installation supervision); scales >40 students."
+          },
+          {
+            id: "grow_travel",
+            name: "Travel & Freight",
+            unit: "per trip",
+            driverType: "trip",
+            category: "Venue & Logistics",
+            indLow: 10000,
+            indBase: 15000,
+            indHigh: 20000,
+            mktLow: 8000,
+            mktHigh: 20000,
+            gapFlag: "Aligned (<20%)",
+            note: "Mini-truck goods freight for soil/planters plus technical staff travel and loading labour."
+          }
+        ]
+      }
+    ];
+
+    const formatINR = (val) => {
+      if (isNaN(val)) return "₹0";
+      return "₹" + Math.round(val).toLocaleString("en-IN");
+    };
+
+    const formatINRDecimal = (val) => {
+      if (isNaN(val)) return "₹0.00";
+      return "₹" + Number(val).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    };
+
+    function App() {
+      // Global Controls
+      const [rateBasis, setRateBasis] = useState("indicative"); // 'indicative' | 'benchmark' | 'compare'
+      const [scenario, setScenario] = useState("base"); // 'low' | 'base' | 'high'
+      const [cohortSize, setCohortSize] = useState(40);
+      const [expandedProgram, setExpandedProgram] = useState("mod");
+
+      // Per-program state (1 session/day of 2–3 hours is fixed by operational rule)
+      const [programConfigs, setProgramConfigs] = useState(() => {
+        const init = {};
+        PROGRAMS_DATA.forEach((p) => {
+          init[p.id] = {
+            included: true,
+            schools: p.defaultSchools,
+            venueDays: p.defaultVenueDays,
+            trips: p.defaultTrips,
+            studentsPerKit: p.defaultStudentsPerKit || 7
+          };
+        });
+        return init;
+      });
+
+      const updateConfig = (progId, field, value) => {
+        setProgramConfigs((prev) => ({
+          ...prev,
+          [progId]: {
+            ...prev[progId],
+            [field]: value
+          }
+        }));
+      };
+
+      const resetDefaults = () => {
+        setRateBasis("indicative");
+        setScenario("base");
+        setCohortSize(40);
+        const init = {};
+        PROGRAMS_DATA.forEach((p) => {
+          init[p.id] = {
+            included: true,
+            schools: p.defaultSchools,
+            venueDays: p.defaultVenueDays,
+            trips: p.defaultTrips,
+            studentsPerKit: p.defaultStudentsPerKit || 7
+          };
+        });
+        setProgramConfigs(init);
+      };
+
+      // Operational rule: 1 trainer handles up to 40 students in a single 2–3 hr session per day
+      const trainersPerSchool = Math.ceil(cohortSize / MAX_STUDENTS_PER_TRAINER);
+
+      // Compute itemized and program-level costs
+      const simulation = useMemo(() => {
+        const results = {};
+        let grandIndLow = 0, grandIndBase = 0, grandIndHigh = 0;
+        let grandMktLow = 0, grandMktBase = 0, grandMktHigh = 0;
+        let totalStudents = 0;
+        let totalSchools = 0;
+        let totalTrainers = 0;
+
+        const categoryTotals = {
+          "Materials & Kits": 0,
+          "Trainer Delivery": 0,
+          "Venue & Logistics": 0
+        };
+
+        PROGRAMS_DATA.forEach((prog) => {
+          const cfg = programConfigs[prog.id];
+          const schools = cfg.schools;
+          const studentsInProg = schools * cohortSize;
+          const trainersInProg = schools * trainersPerSchool;
+
+          const itemRows = prog.items.map((item) => {
+            let qtyPerSchool = 1;
+            if (item.driverType === "kit") {
+              qtyPerSchool = Math.ceil(cohortSize / cfg.studentsPerKit);
+            } else if (item.driverType === "student") {
+              qtyPerSchool = cohortSize;
+            } else if (item.driverType === "trainer") {
+              // 1 session/day (2-3 hrs), 1 trainer per 40 students
+              qtyPerSchool = trainersPerSchool;
+            } else if (item.driverType === "venue") {
+              qtyPerSchool = cfg.venueDays;
+            } else if (item.driverType === "trip") {
+              qtyPerSchool = cfg.trips;
+            } else if (item.driverType === "school") {
+              qtyPerSchool = 1;
+            }
+
+            const totalQty = qtyPerSchool * schools;
+            const mktBase = (item.mktLow + item.mktHigh) / 2;
+
+            const indLowTot = totalQty * item.indLow;
+            const indBaseTot = totalQty * item.indBase;
+            const indHighTot = totalQty * item.indHigh;
+
+            const mktLowTot = totalQty * item.mktLow;
+            const mktBaseTot = totalQty * mktBase;
+            const mktHighTot = totalQty * item.mktHigh;
+
+            // Active selected rate & total
+            const activeIndRate = scenario === "low" ? item.indLow : scenario === "high" ? item.indHigh : item.indBase;
+            const activeMktRate = scenario === "low" ? item.mktLow : scenario === "high" ? item.mktHigh : mktBase;
+
+            const activeIndTot = totalQty * activeIndRate;
+            const activeMktTot = totalQty * activeMktRate;
+
+            return {
+              ...item,
+              qtyPerSchool,
+              totalQty,
+              mktBase,
+              indLowTot,
+              indBaseTot,
+              indHighTot,
+              mktLowTot,
+              mktBaseTot,
+              mktHighTot,
+              activeIndRate,
+              activeMktRate,
+              activeIndTot,
+              activeMktTot
+            };
+          });
+
+          const progIndLow = itemRows.reduce((s, r) => s + r.indLowTot, 0);
+          const progIndBase = itemRows.reduce((s, r) => s + r.indBaseTot, 0);
+          const progIndHigh = itemRows.reduce((s, r) => s + r.indHighTot, 0);
+
+          const progMktLow = itemRows.reduce((s, r) => s + r.mktLowTot, 0);
+          const progMktBase = itemRows.reduce((s, r) => s + r.mktBaseTot, 0);
+          const progMktHigh = itemRows.reduce((s, r) => s + r.mktHighTot, 0);
+
+          const activeIndProg = scenario === "low" ? progIndLow : scenario === "high" ? progIndHigh : progIndBase;
+          const activeMktProg = scenario === "low" ? progMktLow : scenario === "high" ? progMktHigh : progMktBase;
+          const displayProgTotal = rateBasis === "benchmark" ? activeMktProg : activeIndProg;
+
+          if (cfg.included) {
+            grandIndLow += progIndLow;
+            grandIndBase += progIndBase;
+            grandIndHigh += progIndHigh;
+            grandMktLow += progMktLow;
+            grandMktBase += progMktBase;
+            grandMktHigh += progMktHigh;
+            totalStudents += studentsInProg;
+            totalSchools += schools;
+            totalTrainers += trainersInProg;
+
+            itemRows.forEach((r) => {
+              const val = rateBasis === "benchmark" ? r.activeMktTot : r.activeIndTot;
+              categoryTotals[r.category] = (categoryTotals[r.category] || 0) + val;
+            });
+          }
+
+          results[prog.id] = {
+            cfg,
+            studentsInProg,
+            trainersInProg,
+            itemRows,
+            progIndLow,
+            progIndBase,
+            progIndHigh,
+            progMktLow,
+            progMktBase,
+            progMktHigh,
+            activeIndProg,
+            activeMktProg,
+            displayProgTotal,
+            perStudentInd: studentsInProg > 0 ? activeIndProg / studentsInProg : 0,
+            perStudentMkt: studentsInProg > 0 ? activeMktProg / studentsInProg : 0
+          };
+        });
+
+        const activeGrandInd = scenario === "low" ? grandIndLow : scenario === "high" ? grandIndHigh : grandIndBase;
+        const activeGrandMkt = scenario === "low" ? grandMktLow : scenario === "high" ? grandMktHigh : grandMktBase;
+        const activeGrandDisplay = rateBasis === "benchmark" ? activeGrandMkt : activeGrandInd;
+        const savingsVsMarket = activeGrandMkt - activeGrandInd;
+        const savingsPct = activeGrandMkt > 0 ? (savingsVsMarket / activeGrandMkt) * 100 : 0;
+
+        return {
+          results,
+          grandIndLow,
+          grandIndBase,
+          grandIndHigh,
+          grandMktLow,
+          grandMktBase,
+          grandMktHigh,
+          activeGrandInd,
+          activeGrandMkt,
+          activeGrandDisplay,
+          savingsVsMarket,
+          savingsPct,
+          totalStudents,
+          totalSchools,
+          totalTrainers,
+          categoryTotals
+        };
+      }, [programConfigs, cohortSize, trainersPerSchool, scenario, rateBasis]);
+
+      return (
+        <div className="min-h-screen pb-14">
+          {/* Top Executive Header */}
+          <header className="bg-slate-900 text-white border-b border-slate-800 shadow-sm">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-400 mb-1">
+                  <Icon name="Calculator" className="w-3.5 h-3.5" />
+                  <span>ASSIST India • CSR Partnerships & Business Development</span>
+                </div>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                  CSR Proposal Cost & Scenario Simulator
+                </h1>
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <p className="text-xs sm:text-sm text-slate-300">
+                    Multi-school grant pricing calibrated to Cost Model v1 &amp; Public Market Benchmarks
+                  </p>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] font-medium text-amber-300">
+                    <Icon name="Clock" className="w-3 h-3" />
+                    <span>1 Session/Day (2–3 hrs) • 1 Trainer : 40 Students</span>
+                  </span>
+                </div>
+              </div>
+
+              {/* Global Controls Bar */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {/* Rate Basis Toggle */}
+                <div className="bg-slate-800 p-1 rounded-lg border border-slate-700 flex items-center text-xs">
+                  <button
+                    onClick={() => setRateBasis("indicative")}
+                    className={`px-3 py-1.5 rounded-md font-medium transition ${
+                      rateBasis === "indicative"
+                        ? "bg-blue-600 text-white shadow-sm"
+                        : "text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    ASSIST Indicative
+                  </button>
+                  <button
+                    onClick={() => setRateBasis("benchmark")}
+                    className={`px-3 py-1.5 rounded-md font-medium transition ${
+                      rateBasis === "benchmark"
+                        ? "bg-blue-600 text-white shadow-sm"
+                        : "text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    Public Benchmarks
+                  </button>
+                  <button
+                    onClick={() => setRateBasis("compare")}
+                    className={`px-3 py-1.5 rounded-md font-medium transition ${
+                      rateBasis === "compare"
+                        ? "bg-blue-600 text-white shadow-sm"
+                        : "text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    Side-by-Side
+                  </button>
+                </div>
+
+                {/* Scenario Band Selector */}
+                <div className="bg-slate-800 p-1 rounded-lg border border-slate-700 flex items-center text-xs">
+                  {["low", "base", "high"].map((tier) => (
+                    <button
+                      key={tier}
+                      onClick={() => setScenario(tier)}
+                      className={`px-2.5 py-1.5 rounded-md font-medium capitalize transition ${
+                        scenario === tier
+                          ? "bg-emerald-600 text-white shadow-sm"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      {tier === "base" ? "Base (Std)" : tier}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  onClick={resetDefaults}
+                  title="Reset to 40-student Cost Model v1 baseline"
+                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition"
+                >
+                  <Icon name="RotateCcw" className="w-3.5 h-3.5" />
+                  <span>Reset</span>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+            {/* Top KPI Summary Cards */}
+            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Card 1: Total CSR Grant Ask */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+                  <span>
+                    {rateBasis === "benchmark"
+                      ? "Public Benchmark Equivalent"
+                      : "Total CSR Proposal Ask"}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold uppercase text-[10px]">
+                    {scenario} case
+                  </span>
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-slate-900">
+                  {formatINR(simulation.activeGrandDisplay)}
+                </div>
+                <div className="mt-1.5 text-xs text-slate-500 flex items-center justify-between">
+                  <span>
+                    Band:{" "}
+                    {rateBasis === "benchmark"
+                      ? `${formatINR(simulation.grandMktLow)} – ${formatINR(simulation.grandMktHigh)}`
+                      : `${formatINR(simulation.grandIndLow)} – ${formatINR(simulation.grandIndHigh)}`}
+                  </span>
+                </div>
+              </div>
+
+              {/* Card 2: Total Reach & Staffing */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+                  <span>Total Reach &amp; Facilitator Load</span>
+                  <Icon name="Users" className="w-4 h-4 text-indigo-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-slate-900">
+                  {simulation.totalStudents.toLocaleString("en-IN")}{" "}
+                  <span className="text-sm font-semibold text-slate-500">students</span>
+                </div>
+                <div className="mt-1.5 text-xs text-slate-500">
+                  <strong className="text-slate-700">{simulation.totalSchools}</strong> rollouts •{" "}
+                  <strong className="text-indigo-700">{simulation.totalTrainers}</strong> trainer-days (1:40 cap)
+                </div>
+              </div>
+
+              {/* Card 3: Blended Cost per Student */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+                  <span>Blended Cost / Student</span>
+                  <Icon name="TrendingUp" className="w-4 h-4 text-emerald-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-slate-900">
+                  {simulation.totalStudents > 0
+                    ? formatINRDecimal(simulation.activeGrandDisplay / simulation.totalStudents)
+                    : "₹0.00"}
+                </div>
+                <div className="mt-1.5 text-xs text-slate-500">
+                  Avg per school:{" "}
+                  <strong className="text-slate-700">
+                    {simulation.totalSchools > 0
+                      ? formatINR(simulation.activeGrandDisplay / simulation.totalSchools)
+                      : "₹0"}
+                  </strong>
+                </div>
+              </div>
+
+              {/* Card 4: Benchmark Value Advantage */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+                  <span>vs. Public Market Rates</span>
+                  <Icon name="ShieldCheck" className="w-4 h-4 text-sky-600" />
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span
+                    className={`text-2xl font-extrabold ${
+                      simulation.savingsVsMarket >= 0 ? "text-emerald-700" : "text-amber-700"
+                    }`}
+                  >
+                    {simulation.savingsVsMarket >= 0
+                      ? `-${formatINR(simulation.savingsVsMarket)}`
+                      : `+${formatINR(Math.abs(simulation.savingsVsMarket))}`}
+                  </span>
+                  <span
+                    className={`text-xs font-bold px-1.5 py-0.5 rounded ${
+                      simulation.savingsVsMarket >= 0
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-amber-50 text-amber-700"
+                    }`}
+                  >
+                    {simulation.savingsVsMarket >= 0
+                      ? `${simulation.savingsPct.toFixed(1)}% below market`
+                      : `${Math.abs(simulation.savingsPct).toFixed(1)}% above market`}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-xs text-slate-500">
+                  Public Market Est: <strong className="text-slate-700">{formatINR(simulation.activeGrandMkt)}</strong>
+                </div>
+              </div>
+            </section>
+
+            {/* Cohort Size Global Slider + Portfolio Mix Bar */}
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Left 8 Cols: Global Cohort Slider & Flagship Configurators */}
+              <div className="lg:col-span-8 space-y-5">
+                {/* Cohort Size Control Card */}
+                <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <Icon name="Sliders" className="w-4 h-4 text-blue-700" />
+                        <span>Students per School Batch (1 Session/Day • 2–3 Hours)</span>
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        1 trainer handles up to <strong>40 students</strong>. Increasing batch size above 40 automatically adds facilitators (<code className="bg-slate-100 px-1 rounded">⌈students ÷ 40⌉</code>).
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-sm font-extrabold text-blue-900 bg-blue-50 border border-blue-200 px-3 py-1 rounded-lg">
+                        {cohortSize} students
+                      </span>
+                      <span className="text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-1.5 rounded-lg">
+                        {trainersPerSchool} {trainersPerSchool === 1 ? "trainer" : "trainers"}/school
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-center gap-4">
+                    <span className="text-xs font-medium text-slate-400">20</span>
+                    <input
+                      type="range"
+                      min="20"
+                      max="120"
+                      step="5"
+                      value={cohortSize}
+                      onChange={(e) => setCohortSize(Number(e.target.value))}
+                      className="w-full h-2 bg-slate-200 rounded-lg cursor-pointer"
+                    />
+                    <span className="text-xs font-medium text-slate-400">120</span>
+                  </div>
+                  <div className="mt-1.5 flex justify-between text-[10px] text-slate-400 px-6">
+                    <span>≤40: 1 Trainer</span>
+                    <span>45–80: 2 Trainers</span>
+                    <span>85–120: 3 Trainers</span>
+                  </div>
+                </div>
+
+                {/* Flagship Program Scenario Cards */}
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Flagship Scenario Sliders &amp; Unit Drivers
+                    </h2>
+                    <span className="text-xs text-slate-500">
+                      All flagships fixed at 1 session/day (2–3 hrs)
+                    </span>
+                  </div>
+
+                  {PROGRAMS_DATA.map((prog) => {
+                    const res = simulation.results[prog.id];
+                    const cfg = res.cfg;
+                    const isExpanded = expandedProgram === prog.id;
+                    const modKitsPerCohort = prog.hasKitRatio
+                      ? Math.ceil(cohortSize / cfg.studentsPerKit)
+                      : null;
+
+                    return (
+                      <div
+                        key={prog.id}
+                        className={`bg-white rounded-xl border transition shadow-sm ${
+                          cfg.included
+                            ? "border-slate-200"
+                            : "border-slate-200 opacity-60 bg-slate-50"
+                        }`}
+                      >
+                        {/* Program Header Row */}
+                        <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex items-start gap-3">
+                            <input
+                              type="checkbox"
+                              checked={cfg.included}
+                              onChange={(e) => updateConfig(prog.id, "included", e.target.checked)}
+                              className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600 cursor-pointer"
+                            />
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-base font-bold text-slate-900">
+                                  {prog.name}
+                                </span>
+                                <span
+                                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${prog.badgeColor}`}
+                                >
+                                  {cfg.schools} {cfg.schools === 1 ? "School" : "Schools"} •{" "}
+                                  {res.studentsInProg.toLocaleString("en-IN")} Students •{" "}
+                                  {res.trainersInProg} {res.trainersInProg === 1 ? "Trainer" : "Trainers"}
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-500 mt-0.5">{prog.tagline}</p>
+                            </div>
+                          </div>
+
+                          {/* Program Cost Readout */}
+                          <div className="text-left sm:text-right shrink-0">
+                            {rateBasis === "compare" ? (
+                              <div className="space-y-0.5">
+                                <div className="text-sm font-extrabold text-blue-900">
+                                  ASSIST: {formatINR(res.activeIndProg)}{" "}
+                                  <span className="text-xs font-normal text-slate-500">
+                                    ({formatINRDecimal(res.perStudentInd)}/st)
+                                  </span>
+                                </div>
+                                <div className="text-xs font-semibold text-slate-600">
+                                  Market: {formatINR(res.activeMktProg)}{" "}
+                                  <span className="text-[11px] font-normal text-slate-400">
+                                    ({formatINRDecimal(res.perStudentMkt)}/st)
+                                  </span>
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <div className="text-lg font-extrabold text-slate-900">
+                                  {formatINR(res.displayProgTotal)}
+                                </div>
+                                <div className="text-xs text-slate-500">
+                                  {formatINRDecimal(
+                                    rateBasis === "benchmark" ? res.perStudentMkt : res.perStudentInd
+                                  )}{" "}
+                                  / student
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Interactive Sliders Grid */}
+                        <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-50/60">
+                          {/* Number of Schools */}
+                          <div>
+                            <div className="flex justify-between text-xs mb-1">
+                              <span className="font-medium text-slate-600">Schools / Colleges</span>
+                              <span className="font-bold text-slate-900">{cfg.schools}</span>
+                            </div>
+                            <input
+                              type="range"
+                              min="1"
+                              max="25"
+                              value={cfg.schools}
+                              disabled={!cfg.included}
+                              onChange={(e) => updateConfig(prog.id, "schools", Number(e.target.value))}
+                              className="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                            />
+                            <div className="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                              <span>1</span>
+                              <span>25</span>
+                            </div>
+                          </div>
+
+                          {/* MOD Kit Ratio */}
+                          {prog.hasKitRatio && (
+                            <div>
+                              <div className="flex justify-between text-xs mb-1">
+                                <span className="font-medium text-slate-600">Students / Game Kit</span>
+                                <span className="font-bold text-indigo-700">
+                                  {cfg.studentsPerKit} ({modKitsPerCohort} kits)
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min="4"
+                                max="10"
+                                value={cfg.studentsPerKit}
+                                disabled={!cfg.included}
+                                onChange={(e) =>
+                                  updateConfig(prog.id, "studentsPerKit", Number(e.target.value))
+                                }
+                                className="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                              />
+                              <div className="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                                <span>4 ({Math.ceil(cohortSize / 4)} kits)</span>
+                                <span>10 ({Math.ceil(cohortSize / 10)} kits)</span>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Fixed Cadence & Auto-Scaled Trainer Readout */}
+                          <div className="bg-white border border-slate-200/90 rounded-lg px-3 py-2 flex flex-col justify-center">
+                            <div className="text-[11px] font-medium text-slate-500">
+                              Session &amp; Trainer Allocation
+                            </div>
+                            <div className="text-xs font-bold text-slate-800 mt-0.5">
+                              1 session/day (2–3 hrs)
+                            </div>
+                            <div className="text-[11px] text-indigo-700 font-semibold mt-0.5">
+                              {trainersPerSchool} {trainersPerSchool === 1 ? "trainer" : "trainers"}/school ({res.trainersInProg} total)
+                            </div>
+                          </div>
+
+                          {/* Venue Days (for MOD & Success 360) */}
+                          {(prog.id === "mod" || prog.id === "s360") && (
+                            <div>
+                              <div className="flex justify-between text-xs mb-1">
+                                <span className="font-medium text-slate-600">Paid Venue Days</span>
+                                <span className="font-bold text-slate-900">
+                                  {cfg.venueDays === 0 ? "0 (Waived)" : `${cfg.venueDays} day`}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min="0"
+                                max="3"
+                                value={cfg.venueDays}
+                                disabled={!cfg.included}
+                                onChange={(e) =>
+                                  updateConfig(prog.id, "venueDays", Number(e.target.value))
+                                }
+                                className="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                              />
+                              <div className="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                                <span>0 (Free)</span>
+                                <span>3 days</span>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Travel / Freight Trips (for MOD, MM, 123 Grow) */}
+                          {(prog.id === "mod" || prog.id === "mm" || prog.id === "grow") && (
+                            <div>
+                              <div className="flex justify-between text-xs mb-1">
+                                <span className="font-medium text-slate-600">
+                                  {prog.id === "grow" ? "Freight & Field Trips" : "Travel Trips"}
+                                </span>
+                                <span className="font-bold text-slate-900">{cfg.trips}</span>
+                              </div>
+                              <input
+                                type="range"
+                                min="1"
+                                max="4"
+                                value={cfg.trips}
+                                disabled={!cfg.included}
+                                onChange={(e) => updateConfig(prog.id, "trips", Number(e.target.value))}
+                                className="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                              />
+                              <div className="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                                <span>1 (Std)</span>
+                                <span>4</span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Expandable Line-Item Table & BD Pitch Callouts */}
+                        <div className="px-4 py-2.5 bg-white border-t border-slate-100 rounded-b-xl flex items-center justify-between">
+                          <button
+                            onClick={() => setExpandedProgram(isExpanded ? null : prog.id)}
+                            className="text-xs font-semibold text-blue-700 hover:text-blue-900 flex items-center gap-1"
+                          >
+                            <Icon
+                              name={isExpanded ? "ChevronUp" : "ChevronDown"}
+                              className="w-3.5 h-3.5"
+                            />
+                            <span>
+                              {isExpanded
+                                ? "Hide Line-Item Breakdown & BD Notes"
+                                : "View Line-Item Breakdown & BD Pitch Notes"}
+                            </span>
+                          </button>
+                          <span className="text-[11px] text-slate-400">
+                            Low–High Band: {formatINR(res.progIndLow)} – {formatINR(res.progIndHigh)}
+                          </span>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="p-4 sm:p-5 border-t border-slate-100 space-y-4 bg-white rounded-b-xl">
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left border-collapse text-xs">
+                                <thead>
+                                  <tr className="border-b border-slate-200 text-slate-500">
+                                    <th className="py-2 pr-3 font-semibold">Cost Item</th>
+                                    <th className="py-2 px-2 font-semibold text-right">Total Qty</th>
+                                    <th className="py-2 px-2 font-semibold text-right">
+                                      ASSIST Rate
+                                    </th>
+                                    <th className="py-2 px-2 font-semibold text-right">
+                                      Market Rate
+                                    </th>
+                                    <th className="py-2 px-2 font-semibold text-right">
+                                      Line Total
+                                    </th>
+                                    <th className="py-2 pl-2 font-semibold">Benchmark Gap</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {res.itemRows.map((row) => (
+                                    <tr key={row.id} className="hover:bg-slate-50">
+                                      <td className="py-2.5 pr-3">
+                                        <div className="font-semibold text-slate-800">{row.name}</div>
+                                        <div className="text-[11px] text-slate-500">{row.note}</div>
+                                      </td>
+                                      <td className="py-2.5 px-2 text-right font-medium text-slate-700 whitespace-nowrap">
+                                        {row.totalQty} ({row.unit})
+                                      </td>
+                                      <td className="py-2.5 px-2 text-right font-medium text-slate-800 whitespace-nowrap">
+                                        {formatINR(row.activeIndRate)}
+                                      </td>
+                                      <td className="py-2.5 px-2 text-right text-slate-600 whitespace-nowrap">
+                                        {formatINR(row.activeMktRate)}
+                                      </td>
+                                      <td className="py-2.5 px-2 text-right font-bold text-slate-900 whitespace-nowrap">
+                                        {formatINR(
+                                          rateBasis === "benchmark"
+                                            ? row.activeMktTot
+                                            : row.activeIndTot
+                                        )}
+                                      </td>
+                                      <td className="py-2.5 pl-2 whitespace-nowrap">
+                                        <span
+                                          className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                            row.gapFlag.startsWith("Flag")
+                                              ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                              : "bg-slate-100 text-slate-600"
+                                          }`}
+                                        >
+                                          {row.gapFlag}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+
+                            {/* BD Pitch Callouts */}
+                            <div className="bg-blue-50/70 border border-blue-100 rounded-lg p-3.5">
+                              <div className="text-xs font-bold text-blue-900 flex items-center gap-1.5 mb-1.5">
+                                <Icon name="Info" className="w-3.5 h-3.5 text-blue-700" />
+                                <span>BD Pitch &amp; Assumption Callouts ({prog.shortName})</span>
+                              </div>
+                              <ul className="space-y-1 text-xs text-slate-700 list-disc pl-4">
+                                {prog.driverCallouts.map((c, idx) => (
+                                  <li key={idx}>{c}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Right 4 Cols: Portfolio Mix Summary & Functional Breakdown */}
+              <div className="lg:col-span-4 space-y-5">
+                {/* CSR Grant Portfolio Mix Card */}
+                <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm sticky top-5 space-y-5">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                      <Icon name="PieChart" className="w-4 h-4 text-blue-700" />
+                      <span>CSR Grant Portfolio Mix</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Program share of total proposal budget
+                    </p>
+                  </div>
+
+                  {/* Stacked Horizontal Mix Bar */}
+                  {simulation.activeGrandDisplay > 0 ? (
+                    <div>
+                      <div className="w-full h-3.5 bg-slate-100 rounded-full overflow-hidden flex">
+                        {PROGRAMS_DATA.map((prog) => {
+                          const res = simulation.results[prog.id];
+                          if (!res.cfg.included || res.displayProgTotal <= 0) return null;
+                          const pct =
+                            (res.displayProgTotal / simulation.activeGrandDisplay) * 100;
+                          return (
+                            <div
+                              key={prog.id}
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor: prog.accentColor
+                              }}
+                              title={`${prog.shortName}: ${pct.toFixed(1)}%`}
+                            />
+                          );
+                        })}
+                      </div>
+
+                      <div className="mt-4 space-y-2.5">
+                        {PROGRAMS_DATA.map((prog) => {
+                          const res = simulation.results[prog.id];
+                          const pct =
+                            res.cfg.included && simulation.activeGrandDisplay > 0
+                              ? (res.displayProgTotal / simulation.activeGrandDisplay) * 100
+                              : 0;
+                          return (
+                            <div
+                              key={prog.id}
+                              className="flex items-center justify-between text-xs"
+                            >
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: prog.accentColor }}
+                                />
+                                <span
+                                  className={
+                                    res.cfg.included
+                                      ? "font-semibold text-slate-800"
+                                      : "text-slate-400 line-through"
+                                  }
+                                >
+                                  {prog.shortName}
+                                </span>
+                                {res.cfg.included && (
+                                  <span className="text-[11px] text-slate-400">
+                                    ({res.cfg.schools}x)
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-right">
+                                <span className="font-bold text-slate-900">
+                                  {res.cfg.included ? formatINR(res.displayProgTotal) : "—"}
+                                </span>
+                                <span className="text-slate-400 ml-1.5 w-11 inline-block text-right">
+                                  {res.cfg.included ? `${pct.toFixed(1)}%` : "0%"}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-slate-400 py-4 text-center border border-dashed border-slate-200 rounded-lg">
+                      Select at least one flagship program to preview portfolio mix.
+                    </div>
+                  )}
+
+                  {/* Functional Cost Structure Breakdown */}
+                  <div className="pt-4 border-t border-slate-100">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                      Spend by Cost Category
+                    </h3>
+                    <div className="space-y-3">
+                      {Object.entries(simulation.categoryTotals).map(([cat, amt]) => {
+                        const pct =
+                          simulation.activeGrandDisplay > 0
+                            ? (amt / simulation.activeGrandDisplay) * 100
+                            : 0;
+                        return (
+                          <div key={cat}>
+                            <div className="flex justify-between text-xs mb-1">
+                              <span className="font-medium text-slate-700">{cat}</span>
+                              <span className="font-bold text-slate-900">
+                                {formatINR(amt)}{" "}
+                                <span className="font-normal text-slate-400">
+                                  ({pct.toFixed(1)}%)
+                                </span>
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-slate-700 rounded-full"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Quick Pitch Talking Points */}
+                  <div className="pt-4 border-t border-slate-100">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                      CSR Funder Defense Notes
+                    </h3>
+                    <div className="space-y-2 text-xs text-slate-600 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                      <p>
+                        <strong className="text-slate-800">1. Standardized Delivery Cadence:</strong>{" "}
+                        Each workshop runs once daily for 2–3 hours, staffed at 1 facilitator per 40 students ({trainersPerSchool} {trainersPerSchool === 1 ? "trainer" : "trainers"}/school at current {cohortSize}-student batch size).
+                      </p>
+                      <p>
+                        <strong className="text-slate-800">2. Public Market Benchmarking:</strong>{" "}
+                        Indicative rates are cross-checked against commercial print, honorarium, and freight rate cards; variances &gt;20% are pre-flagged for sponsor transparency.
+                      </p>
+                      <p>
+                        <strong className="text-slate-800">3. Host-Campus Leverage:</strong>{" "}
+                        Partnering directly with government schools and TVET colleges waives commercial hall rentals (saving ₹3,000–₹10,000/day vs. open market).
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </main>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
